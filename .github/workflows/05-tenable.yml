@@ -1,0 +1,70 @@
+name: 05 - Tenable | Container image security
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tenable:
+    name: Scan ${{ matrix.service }} with Tenable Cloud Security
+    # Activate deliberately after configuring ENABLE_TENABLE=true and TENABLE_API_TOKEN.
+    if: ${{ vars.ENABLE_TENABLE == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false) }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - service: web
+            dockerfile: web/Dockerfile
+          - service: auth
+            dockerfile: services/auth/Dockerfile
+          - service: events
+            dockerfile: services/events/Dockerfile
+          - service: orders
+            dockerfile: services/orders/Dockerfile
+          - service: payments
+            dockerfile: services/payments/Dockerfile
+          - service: tickets
+            dockerfile: services/tickets/Dockerfile
+          - service: notifications
+            dockerfile: services/notifications/Dockerfile
+          - service: checkin
+            dockerfile: services/checkin/Dockerfile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build this service image with its existing Dockerfile
+        run: docker build --file "${{ matrix.dockerfile }}" --tag "eya-win-${{ matrix.service }}:local" .
+
+      - name: Scan image with Tenable Cloud Security
+        uses: tenable/cloud-security-actions/container-image/scan@v1
+        with:
+          api-token: ${{ secrets.TENABLE_API_TOKEN }}
+          api-url: https://app.tenable.com/
+          name: eya-win-${{ matrix.service }}:local
+          min-severity: high
+          fail-on-min-severity: high
+          output-file-formats: json
+          output-file-name: tenable-${{ matrix.service }}
+          output-path: .tenable-results
+
+      - name: Upload Tenable report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenable-${{ matrix.service }}-report
+          path: .tenable-results/
+          if-no-files-found: ignore
+          retention-days: 14

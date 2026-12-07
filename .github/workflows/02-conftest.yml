@@ -1,0 +1,27 @@
+name: 02 - Conftest | Security policies
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conftest:
+    name: Validate GitHub Actions security policies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test workflow policies with Conftest
+        run: |
+          docker run --rm \
+            --volume "$PWD:/project" \
+            --workdir /project \
+            openpolicyagent/conftest:v0.71.1 \
+            test --policy policy/github-actions --all-namespaces .github/workflows

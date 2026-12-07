@@ -1,0 +1,62 @@
+name: 04 - OWASP ZAP | Dynamic web scan
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap:
+    name: Start EntradasYa and run ZAP baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build and start EntradasYa with the project's existing Docker launcher
+        run: node scripts/docker-local.mjs start
+
+      - name: Wait for the frontend to respond
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18080/ >/dev/null; then
+              echo 'EntradasYa is responding on port 18080.'
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'EntradasYa did not become ready.'
+          docker ps -a
+          exit 1
+
+      - name: OWASP ZAP baseline scan (passive)
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: 'http://127.0.0.1:18080'
+          fail_action: true
+          allow_issue_writing: false
+          artifact_name: 'zap-report'
+
+      - name: Stop only EntradasYa containers
+        if: always()
+        run: node scripts/docker-local.mjs stop
+
+      - name: Upload ZAP reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: entradasya-zap-reports
+          path: report_html.html
+          if-no-files-found: ignore
+          retention-days: 14

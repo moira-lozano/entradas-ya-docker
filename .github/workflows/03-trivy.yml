@@ -1,0 +1,46 @@
+name: 03 - Trivy | Docker image vulnerabilities
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Build and scan eight Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build the project's eight images using its existing builder
+        run: node scripts/docker-local.mjs build
+
+      - name: Download Trivy vulnerability database
+        run: node scripts/scan-docker-local.mjs --update-db
+
+      - name: Scan all eight local images (offline after DB download)
+        run: node scripts/scan-docker-local.mjs
+
+      - name: Block HIGH and CRITICAL vulnerabilities
+        run: node scripts/check-trivy-threshold.mjs
+
+      - name: Upload Trivy JSON reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: entradasya-trivy-reports
+          path: .local/docker/security/
+          if-no-files-found: warn
+          retention-days: 14
